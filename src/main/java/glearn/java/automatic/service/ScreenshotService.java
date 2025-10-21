@@ -1,18 +1,20 @@
 package glearn.java.automatic.service;
 
 import io.github.bonigarcia.wdm.WebDriverManager;
-import org.openqa.selenium.By;
-import org.openqa.selenium.OutputType;
-import org.openqa.selenium.TakesScreenshot;
-import org.openqa.selenium.WebDriver;
-import org.openqa.selenium.WebElement;
+import org.openqa.selenium.*;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.edge.EdgeDriver;
+import org.openqa.selenium.firefox.FirefoxDriver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import glearn.java.automatic.config.AppProperties;
+
+import ru.yandex.qatools.ashot.AShot;
+import ru.yandex.qatools.ashot.Screenshot;
+import ru.yandex.qatools.ashot.shooting.ShootingStrategies;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -21,6 +23,8 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 
 @Service
 public class ScreenshotService {
@@ -33,16 +37,38 @@ public class ScreenshotService {
         this.appProperties = appProperties;
     }
 
-    public void initBrowser() {
-        WebDriverManager.chromedriver().setup();
-        ChromeOptions options = new ChromeOptions();
-        options.addArguments("--headless=new");
-        options.addArguments("--window-size=1920,1080");
-        options.addArguments("--disable-gpu");
-        options.addArguments("--hide-scrollbars");
-        options.addArguments("--no-sandbox");
-        driver = new ChromeDriver(options);
+    // public void initBrowser() {
+    //     WebDriverManager.chromedriver().setup();
+    //     ChromeOptions options = new ChromeOptions();
+    //     options.addArguments("--headless"); // updated: fallback to classic headless mode
+    //     options.addArguments("--window-size=1920,1080");
+    //     options.addArguments("--disable-gpu");
+    //     options.addArguments("--hide-scrollbars");
+    //     options.addArguments("--no-sandbox");
+    //     driver = new ChromeDriver(options);
+    // }
+
+        public void initBrowser() {
+        String browser = appProperties.getBrowser().toLowerCase();
+        ChromeOptions chromeOptions = new ChromeOptions();
+        chromeOptions.addArguments("--headless", "--window-size=1920,1080", "--disable-gpu", "--no-sandbox");
+
+        switch (browser) {
+            case "firefox":
+                WebDriverManager.firefoxdriver().setup();
+                driver = new FirefoxDriver();
+                break;
+            case "edge":
+                WebDriverManager.edgedriver().setup();
+                driver = new EdgeDriver();
+                break;
+            default:
+                WebDriverManager.chromedriver().setup();
+                driver = new ChromeDriver(chromeOptions);
+                break;
+        }
     }
+
 
     public void closeBrowser() {
         if (driver != null) {
@@ -54,7 +80,6 @@ public class ScreenshotService {
         driver.get(appProperties.getLoginUrl());
         Thread.sleep(2000);
 
-        // Updated to match HTML structure from PRTG login page
         WebElement usernameInput = driver.findElement(By.id("loginusername"));
         WebElement passwordInput = driver.findElement(By.id("loginpassword"));
         WebElement loginButton = driver.findElement(By.className("loginbutton"));
@@ -66,22 +91,56 @@ public class ScreenshotService {
         Thread.sleep(3000);
     }
 
-    public String captureScreenshotFromCurrentPage() {
-        logger.info("[DEBUG] Capturing screenshot of current browser state");
-
+    public void expandTreeNodes() {
         try {
-            File src = ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE);
-            BufferedImage image = ImageIO.read(src);
+            Thread.sleep(2000);
+            JavascriptExecutor js = (JavascriptExecutor) driver;
+            js.executeScript("window.scrollTo(0, document.body.scrollHeight)");
+            Thread.sleep(3000);
+
+            boolean hasExpanded = true;
+            int maxRetries = 10;
+
+            while (hasExpanded && maxRetries-- > 0) {
+                hasExpanded = false;
+                List<WebElement> toggles = driver.findElements(By.cssSelector("span.treenodeicon > img"));
+                for (WebElement toggle : toggles) {
+                    String src = toggle.getAttribute("src");
+                    if (src != null && src.contains("plus")) {
+                        try {
+                            logger.info("[INFO] Expanding node with src: {}", src);
+                            ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView(true);", toggle);
+                            Thread.sleep(500);
+                            ((JavascriptExecutor) driver).executeScript("arguments[0].dispatchEvent(new MouseEvent('click', {bubbles:true}));", toggle);
+                            Thread.sleep(3000);
+                            hasExpanded = true;
+                        } catch (Exception e) {
+                            logger.warn("[WARN] Could not expand a node", e);
+                        }
+                    }
+                }
+            }
+
+        } catch (Exception e) {
+            logger.error("[ERROR] Failed to expand tree nodes", e);
+        }
+    }
+
+    public String captureFullPageScreenshot() {
+        logger.info("[DEBUG] Capturing full page screenshot using AShot");
+        try {
+            Screenshot screenshot = new AShot()
+                .shootingStrategy(ShootingStrategies.viewportPasting(1000))
+                .takeScreenshot(driver);
 
             String outputFolder = appProperties.getOutputFolder();
             Files.createDirectories(Path.of(outputFolder));
-            String outputPath = outputFolder + "/screenshot_" + System.currentTimeMillis() + ".png";
+            String outputPath = outputFolder + "/screenshot_scroll_" + System.currentTimeMillis() + ".png";
 
-            ImageIO.write(image, "png", new File(outputPath));
+            ImageIO.write(screenshot.getImage(), "PNG", new File(outputPath));
             return outputPath;
-
         } catch (Exception e) {
-            logger.error("[ERROR] Failed to capture screenshot", e);
+            logger.error("[ERROR] Failed to capture full page screenshot with scroll", e);
             return "Error: " + e.getMessage();
         }
     }
@@ -93,8 +152,9 @@ public class ScreenshotService {
             loginToWebsite();
             String decodedUrl = URLDecoder.decode(url, StandardCharsets.UTF_8);
             driver.get(decodedUrl);
-            Thread.sleep(2000);
-            return captureScreenshotFromCurrentPage();
+            Thread.sleep(3000);
+            expandTreeNodes();
+            return captureFullPageScreenshot();
         } catch (Exception e) {
             logger.error("[ERROR] Failed to load page", e);
             return "Error: " + e.getMessage();

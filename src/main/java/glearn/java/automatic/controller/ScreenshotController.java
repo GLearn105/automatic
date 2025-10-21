@@ -1,5 +1,6 @@
 package glearn.java.automatic.controller;
 
+import glearn.java.automatic.config.AppProperties;
 import glearn.java.automatic.service.ScreenshotService;
 import org.springframework.web.bind.annotation.*;
 
@@ -8,9 +9,11 @@ import org.springframework.web.bind.annotation.*;
 public class ScreenshotController {
 
     private final ScreenshotService screenshotService;
+    private final AppProperties appProperties;
 
-    public ScreenshotController(ScreenshotService screenshotService) {
+    public ScreenshotController(ScreenshotService screenshotService, AppProperties appProperties) {
         this.screenshotService = screenshotService;
+        this.appProperties = appProperties;
     }
 
     @GetMapping
@@ -30,10 +33,11 @@ public class ScreenshotController {
     }
 
     @GetMapping("/from-browser")
-    public String captureFromCurrentPage() {
+    public String captureFromCurrentPage() throws InterruptedException {
         screenshotService.initBrowser();
         try {
-            return screenshotService.captureScreenshotFromCurrentPage();
+            screenshotService.loginToWebsite();
+            return screenshotService.captureScreenshot(appProperties.getTargetUrl());
         } finally {
             screenshotService.closeBrowser();
         }

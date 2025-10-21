@@ -1,5 +1,6 @@
 package glearn.java.automatic.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,13 @@ public class AppProperties {
 
     public void setTargetUrl(String targetUrl) {
         this.targetUrl = targetUrl;
+    }
+
+        @Value("${browser:chrome}")
+    private String browser;
+
+    public String getBrowser() {
+        return browser;
     }
 
     public String getLoginUrl() {

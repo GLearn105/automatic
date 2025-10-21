@@ -1,0 +1,13 @@
+package glearn.java.automatic;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest
+class AutomaticApplicationTests {
+
+	@Test
+	void contextLoads() {
+	}
+
+}
